@@ -1452,6 +1452,7 @@ export const AgencyIcon: FunctionComponent<AgencyIconProps> = ({
     "moh": MOHIcon,
     "mohe": JataNegara,
     "mot": MOTIcon,
+    "motac": JataNegara,
     "mosti": JataNegara,
     "mysa": JataNegara,
     "napic": JataNegara,
