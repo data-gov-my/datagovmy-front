@@ -1,44 +1,39 @@
 import Layout from "@components/Layout";
 import RapidExplorerDashboard from "@dashboards/transportation/rapid-explorer";
-import { get } from "datagovmy-ui/api";
-import { Banner, Metadata } from "datagovmy-ui/components";
+import { Metadata } from "datagovmy-ui/components";
 import { body } from "datagovmy-ui/configs/font";
 import { AnalyticsProvider } from "datagovmy-ui/contexts/analytics";
 import { withi18n } from "datagovmy-ui/decorators";
 import { clx } from "datagovmy-ui/helpers";
 import { useTranslation } from "datagovmy-ui/hooks";
-import { useTranslation as _useTranslation } from "next-i18next";
 import { Page } from "datagovmy-ui/types";
 import { GetStaticPaths, GetStaticProps, InferGetStaticPropsType } from "next";
+import Head from "next/head";
+import { routes } from "@lib/routes";
+import { stationSlug } from "@dashboards/transportation/rapid-explorer/slug";
+
+const EXPLORER_META = "https://storage.data.gov.my/dashboards/prasarana_explorer_meta.json";
+const RAPID_EXPLORER = routes.RAPID_EXPLORER;
 
 const RapidExplorer: Page = ({
   meta,
-  A_to_B,
-  A_to_B_callout,
-  A_to_B_has_data,
-  B_to_A,
-  B_to_A_callout,
-  dropdown,
-  last_updated,
-  next_update,
-  params,
+  explorer,
 }: InferGetStaticPropsType<typeof getStaticProps>) => {
   const { t } = useTranslation("dashboard-rapid-explorer");
 
   return (
     <AnalyticsProvider meta={meta}>
+      <Head>
+        {/*
+          DuckDB, its parquet extension and the data all live on this one
+          origin, and are fetched the moment DuckDB starts warming. Opening the
+          connection during the initial render means the warm-up does not also
+          pay for DNS and TLS.
+        */}
+        <link rel="preconnect" href="https://storage.data.gov.my" crossOrigin="anonymous" />
+      </Head>
       <Metadata title={t("header")} description={t("description")} keywords={""} />
-      <RapidExplorerDashboard
-        A_to_B={A_to_B}
-        A_to_B_callout={A_to_B_callout}
-        A_to_B_has_data={A_to_B_has_data}
-        B_to_A={B_to_A}
-        B_to_A_callout={B_to_A_callout}
-        dropdown={dropdown}
-        last_updated={last_updated}
-        next_update={next_update}
-        params={params}
-      />
+      <RapidExplorerDashboard explorer={explorer} />
     </AnalyticsProvider>
   );
 };
@@ -60,10 +55,18 @@ RapidExplorer.layout = (page, props) => {
 };
 
 /**
- * Path: /{service}/{origin}/{destination}
- * service - required - rail
- * origin - required - KJ10
- * destination - required - KJ15
+ * The explorer lives at one URL, with the pair in the query string:
+ *
+ *   /dashboard/rapid-explorer?origin=kj10-klcc&destination=kj15-kl-sentral
+ *
+ * It used to be a catch-all path of raw station labels, which encoded into
+ * `/rail/KJ10%3A%20KLCC/KJ15%3A%20KL%20Sentral` -- unreadable, and unpleasant
+ * to paste anywhere. Those links are still out in the world, so this route
+ * stays to catch them and answers with a permanent redirect to the slug form.
+ *
+ * Only the bare path is rendered. There is one page, statically generated, and
+ * the query decides nothing on the server: props are identical for every pair,
+ * and the browser resolves the slugs and queries DuckDB for that pair itself.
  */
 export const getStaticPaths: GetStaticPaths = () => {
   return {
@@ -74,59 +77,45 @@ export const getStaticPaths: GetStaticPaths = () => {
 
 export const getStaticProps: GetStaticProps = withi18n(
   "dashboard-rapid-explorer",
-  async ({ params }) => {
-    const [service, origin, destination] = params?.service
-      ? (params.service as string[])
-      : ["rail", "KJ10: KLCC", "KJ15: KL Sentral"];
+  async ({ params, locale, defaultLocale }) => {
+    const response = await fetch(EXPLORER_META);
+    if (!response.ok) {
+      throw new Error(`Explorer metadata fetch failed: ${response.status}`);
+    }
+    const explorer = await response.json();
 
-    const results = await Promise.allSettled([
-      get("/explorer", { explorer: "Prasarana", dropdown: true }),
-      get("/explorer", {
-        explorer: "Prasarana",
-        service,
-        origin,
-        destination,
-      }),
-      get("/explorer", {
-        explorer: "Prasarana",
-        service,
-        origin: destination,
-        destination: origin,
-      }),
-    ]);
+    // Old-style link: /{service}/{origin}/{destination}, labels and all.
+    const segments = (params?.service as string[] | undefined) ?? [];
+    if (segments.length) {
+      const [, origin, destination] = segments.map(segment => {
+        try {
+          return decodeURIComponent(segment);
+        } catch {
+          return segment;
+        }
+      });
 
-    const [dropdown, A_to_B, B_to_A] = results.map(e => {
-      if (e.status === "rejected") return {};
-      else return e.value.data;
-    });
+      const known = new Set<string>(explorer.stations);
+      const query = new URLSearchParams();
+      // Carry over only what still names a real station; anything else falls
+      // through to the landing rather than redirecting to an empty chart.
+      if (origin && known.has(origin))
+        query.set("origin", stationSlug(origin, explorer.all_stations));
+      if (destination && known.has(destination))
+        query.set("destination", stationSlug(destination, explorer.all_stations));
 
-    const normalizePeriod = (period: any) => ({
-      x: Array.isArray(period?.x) ? period.x : [],
-      passengers: Array.isArray(period?.passengers) ? period.passengers : [],
-    });
-    const normalizeTimeseries = (timeseries: any) => ({
-      data_as_of: timeseries?.data_as_of ?? null,
-      data: {
-        daily: normalizePeriod(timeseries?.data?.daily),
-        monthly: normalizePeriod(timeseries?.data?.monthly),
-      },
-    });
-    const normalized_A_to_B = normalizeTimeseries(A_to_B?.timeseries);
-    const normalized_B_to_A = normalizeTimeseries(B_to_A?.timeseries);
-    const normalizeCallout = (callout: any, timeseries: ReturnType<typeof normalizeTimeseries>) => {
-      const latestPassenger = (period: "daily" | "monthly") =>
-        timeseries.data[period].passengers.at(-1) ?? 0;
-
+      const search = query.toString();
+      // A redirect from getStaticProps is not locale-aware: the destination is
+      // taken literally, so without the prefix a Malay link would land on the
+      // English page.
+      const prefix = locale && locale !== defaultLocale ? `/${locale}` : "";
       return {
-        daily: typeof callout?.daily === "number" ? callout.daily : latestPassenger("daily"),
-        monthly:
-          typeof callout?.monthly === "number" ? callout.monthly : latestPassenger("monthly"),
+        redirect: {
+          destination: `${prefix}${RAPID_EXPLORER}${search ? `?${search}` : ""}`,
+          permanent: true,
+        },
       };
-    };
-    const hasRecords = (timeseries: ReturnType<typeof normalizeTimeseries>) =>
-      timeseries.data.daily.x.length > 0 || timeseries.data.monthly.x.length > 0;
-    const A_to_B_has_data = hasRecords(normalized_A_to_B);
-    const B_to_A_has_data = hasRecords(normalized_B_to_A);
+    }
 
     return {
       props: {
@@ -136,17 +125,7 @@ export const getStaticProps: GetStaticProps = withi18n(
           category: "transportation",
           agency: "prasarana",
         },
-        A_to_B: normalized_A_to_B,
-        A_to_B_callout: normalizeCallout(A_to_B?.timeseries_callout?.data, normalized_A_to_B),
-        A_to_B_has_data,
-        B_to_A: B_to_A_has_data ? normalized_B_to_A.data : null,
-        B_to_A_callout: B_to_A_has_data
-          ? normalizeCallout(B_to_A?.timeseries_callout?.data, normalized_B_to_A)
-          : null,
-        dropdown: dropdown ?? {},
-        last_updated: A_to_B?.data_last_updated ?? B_to_A?.data_last_updated ?? null,
-        next_update: A_to_B?.data_next_update ?? B_to_A?.data_next_update ?? null,
-        params: params?.service ? { service, origin, destination } : {},
+        explorer,
       },
       revalidate: 60 * 60 * 24, // 1 day (in seconds)
     };

@@ -31,6 +31,10 @@ The GTFS Static API incorporates data from various transport operators across Ma
 
 If you are scheduling a cron job, we recommend refreshing the static data at least once per day at 4am, i.e. right before rail and bus services nationwide begin their daily operations.
 
+### License
+
+All GTFS Static feeds are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Request Query & Response Format
 
 The GTFS Static API provides access to public transportation data represented as a GTFS Feed, which consists of a collection of text files packaged in a **ZIP file**.
@@ -50,7 +54,7 @@ GET https://api.data.gov.my/gtfs-static/prasarana?category=<category>
 # ZIP file is returned
 ```
 
-- The possible `<category>` values are `rapid-bus-penang`, `rapid-bus-kuantan`, `rapid-bus-mrtfeeder`, `rapid-rail-kl` and `rapid-bus-kl`.
+- The possible `<category>` values are `rapid-bus-penang`, `rapid-bus-mrtfeeder`, `rapid-rail-kl` and `rapid-bus-kl`.
 - Note: A small number of trips (~2%, fully specified in [this CSV](https://openapi-malaysia-transport.s3.ap-southeast-1.amazonaws.com/prasarana/problematic_trips.csv))
   for the `rapid-bus-kl` endpoint have been removed from the `stop_times.txt` file due to operational issues which affect data accuracy.
   We are actively working to resolve and restore them to our GTFS feed.
