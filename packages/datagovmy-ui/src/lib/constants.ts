@@ -255,6 +255,7 @@ export const AgencyLink: Record<Agency, string> = {
   "mof": "https://www.mof.gov.my/portal/en",
   "moh": "https://www.moh.gov.my",
   "mot": "https://www.mot.gov.my/en/",
+  "motac": "https://www.motac.gov.my",
   "mosti": "https://www.mosti.gov.my",
   "mynic": "https://mynic.my/",
   "mysa": "https://www.mysa.gov.my/",
