@@ -1,11 +1,21 @@
 import { static_routes } from "@lib/routes";
 import { STATES } from "datagovmy-ui/constants";
 import { NextApiRequest, NextApiResponse } from "next";
+import { createHash, timingSafeEqual } from "crypto";
 
 type RevalidateData = {
   revalidated: string[];
   message?: string;
   error?: string;
+};
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest();
+
+/** Constant-time check of the Authorization header against `Bearer <REVALIDATE_TOKEN>`. */
+const hasValidToken = (authorization: string | undefined) => {
+  const token = process.env.REVALIDATE_TOKEN;
+  if (!token || typeof authorization !== "string") return false;
+  return timingSafeEqual(sha256(authorization), sha256(`Bearer ${token}`));
 };
 
 /**
@@ -18,7 +28,7 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<RevalidateData | string>
 ) {
-  if (req.headers.authorization !== `Bearer ${process.env.REVALIDATE_TOKEN}`) {
+  if (!hasValidToken(req.headers.authorization)) {
     return res
       .status(401)
       .json({ error: "Unauthorized", message: "Invalid bearer token", revalidated: [] });
